@@ -216,44 +216,60 @@ if manifest.empty:
     st.caption("좌석이 배정된 탑승객이 없습니다.")
     st.stop()
 
-editable = row.flight_status in ("SCHEDULED", "DELAYED")
-table = pd.DataFrame({
-    "id": manifest.seat_assign_id,
-    "예약번호": manifest.booking_pnr,
-    "탑승객": manifest.name,
-    "좌석": manifest.seat_number,
-    "회원": manifest.member,
-    "체크인": manifest.checked,
-    "탑승": manifest.is_boarded,
-})
-edited = st.data_editor(
-    table, hide_index=True, width="stretch", key=f"mf_{row.schedule_id}",
-    column_config={"id": None},
-    disabled=[c for c in table.columns if c != "탑승"] if editable else True,
-)
-st.caption("체크인한 승객만 탑승 처리됩니다. 운항 완료 시 탑승한 회원에게 마일리지가 적립됩니다.")
+seat_df = db.q("SELECT seat_number, seat_class FROM seat WHERE aircraft_id = %s", (int(row.aircraft_id),))
+occ = {
+    r.seat_number: {"name": r.name, "pnr": r.booking_pnr, "member": bool(r.member),
+                    "checked": bool(r.checked), "boarded": bool(r.is_boarded)}
+    for r in manifest.itertuples()
+}
+st.caption(f"{row.model_name} {len(seat_df)}석 · 예약 {len(manifest)}명 · "
+           f"체크인 {int(manifest.checked.sum())}명 · 탑승 {int(manifest.is_boarded.sum())}명")
 
-c1, c2, _ = st.columns([1, 1.6, 2.4])
-if editable:
-    if c1.button("탑승 상태 저장", width="stretch"):
-        changes = {int(i): bool(b) for i, b, old in zip(edited.id, edited.탑승, table.탑승) if b != old}
-        services.set_boarded(changes)
-        skipped = [n for n, b, ch in zip(edited.탑승객, edited.탑승, edited.체크인) if b and not ch]
-        msg = f"탑승 상태 {len(changes)}건을 저장했습니다."
-        if skipped:
-            msg += f" (체크인 전이라 제외: {', '.join(skipped)})"
-        S["flash_ok"] = msg
-        st.rerun()
-    boarded = int(manifest.is_boarded.sum())
-    if c2.button(f"운항 완료 처리 · 마일리지 적립 ({boarded}명 탑승)", type="primary",
-                 width="stretch", disabled=boarded == 0):
-        try:
-            earned = services.complete_schedule(int(row.schedule_id))
-        except Exception:
-            st.error("운항 완료 처리 중 문제가 생겼습니다.")
-        else:
-            S["flash_ok"] = "운항 완료 처리했습니다. " + (
-                "적립: " + ", ".join(earned) if earned else "적립 대상 회원이 없습니다.")
+tab_map, tab_list = st.tabs(["좌석 배치도", "승객 명단 · 탑승 처리"])
+with tab_map:
+    st.html(f'{ui.seat_legend_html()}<div style="text-align:center">{ui.seat_view_html(seat_df, occ)}</div>'
+            '<div class="sky-muted" style="text-align:center;margin-top:6px">'
+            '좌석에 마우스를 올리면 승객 정보가 보입니다. 탑승 처리는 \'승객 명단\' 탭에서 합니다.</div>')
+
+with tab_list:
+    editable = row.flight_status in ("SCHEDULED", "DELAYED")
+    table = pd.DataFrame({
+        "id": manifest.seat_assign_id,
+        "예약번호": manifest.booking_pnr,
+        "탑승객": manifest.name,
+        "좌석": manifest.seat_number,
+        "회원": manifest.member,
+        "체크인": manifest.checked,
+        "탑승": manifest.is_boarded,
+    })
+    edited = st.data_editor(
+        table, hide_index=True, width="stretch", key=f"mf_{row.schedule_id}",
+        column_config={"id": None},
+        disabled=[c for c in table.columns if c != "탑승"] if editable else True,
+    )
+    st.caption("체크인한 승객만 탑승 처리됩니다. 운항 완료 시 탑승한 회원에게 마일리지가 적립됩니다.")
+
+    c1, c2, _ = st.columns([1, 1.6, 2.4])
+    if editable:
+        if c1.button("탑승 상태 저장", width="stretch"):
+            changes = {int(i): bool(b) for i, b, old in zip(edited.id, edited.탑승, table.탑승) if b != old}
+            services.set_boarded(changes)
+            skipped = [n for n, b, ch in zip(edited.탑승객, edited.탑승, edited.체크인) if b and not ch]
+            msg = f"탑승 상태 {len(changes)}건을 저장했습니다."
+            if skipped:
+                msg += f" (체크인 전이라 제외: {', '.join(skipped)})"
+            S["flash_ok"] = msg
             st.rerun()
-else:
-    st.caption(f"이 편은 '{ui.FLIGHT_KO.get(row.flight_status)}' 상태라 탑승 정보를 바꿀 수 없습니다.")
+        boarded = int(manifest.is_boarded.sum())
+        if c2.button(f"운항 완료 처리 · 마일리지 적립 ({boarded}명 탑승)", type="primary",
+                     width="stretch", disabled=boarded == 0):
+            try:
+                earned = services.complete_schedule(int(row.schedule_id))
+            except Exception:
+                st.error("운항 완료 처리 중 문제가 생겼습니다.")
+            else:
+                S["flash_ok"] = "운항 완료 처리했습니다. " + (
+                    "적립: " + ", ".join(earned) if earned else "적립 대상 회원이 없습니다.")
+                st.rerun()
+    else:
+        st.caption(f"이 편은 '{ui.FLIGHT_KO.get(row.flight_status)}' 상태라 탑승 정보를 바꿀 수 없습니다.")

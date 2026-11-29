@@ -189,6 +189,26 @@ h2, h3 { letter-spacing: -0.01em; }
 .sky-seatview td.biz { border: 2px solid var(--sky-ink); font-weight: 700; }
 .sky-seatview td.aisle, .sky-seatview td.hd { background: transparent; border: 0; color: var(--sky-sub); }
 .sky-seatview .cap { text-align: center; color: var(--sky-sub); font-size: 0.75rem; margin: 6px 0 2px; }
+/* 탑승 관리: 좌석 상태 색 + 마우스 오버 정보 */
+.sky-seatview td { position: relative; }
+.sky-seatview td.bk { background: #DCE7FF; border-color: #9DB8F5; }
+.sky-seatview td.ci { background: var(--sky-blue); border-color: var(--sky-blue); color: #fff; }
+.sky-seatview td.bd { background: #12B76A; border-color: #12B76A; color: #fff; }
+.sky-seatview td.bk, .sky-seatview td.ci, .sky-seatview td.bd { cursor: default; }
+.sky-seatview td:hover { outline: 2px solid var(--sky-ink); outline-offset: 1px; z-index: 5; }
+.sky-seatview td .tip { display: none; position: absolute; left: 50%; bottom: calc(100% + 8px);
+                        transform: translateX(-50%); z-index: 20; white-space: nowrap; text-align: left;
+                        background: var(--sky-ink); color: #fff; font-size: 0.78rem; font-weight: 400;
+                        line-height: 1.5; padding: 8px 11px; border-radius: 8px;
+                        box-shadow: 0 6px 18px rgba(0,0,0,.18); pointer-events: none; }
+.sky-seatview td .tip b { font-weight: 700; }
+.sky-seatview td .tip::after { content: ""; position: absolute; left: 50%; top: 100%; transform: translateX(-50%);
+                               border: 6px solid transparent; border-top-color: var(--sky-ink); }
+.sky-seatview td:hover .tip { display: block; }
+.seat-legend.sv { justify-content: center; margin-bottom: 8px; }
+.seat-legend i.bk { background: #DCE7FF; border-color: #9DB8F5; }
+.seat-legend i.ci { background: var(--sky-blue); border-color: var(--sky-blue); }
+.seat-legend i.bd { background: #12B76A; border-color: #12B76A; }
 
 /* 상단 메뉴: 회원가입·로그인 / 마이페이지·로그아웃을 오른쪽 끝으로 */
 [data-testid="stHeader"] .rc-overflow { flex: 1 1 auto !important; width: 100%; }
@@ -313,8 +333,32 @@ def seat_blocks(seats: pd.DataFrame) -> list[dict]:
     return blocks
 
 
-def seat_view_html(seats: pd.DataFrame) -> str:
-    """관리자 화면용 읽기 전용 좌석 배치도."""
+SEAT_STATES = [("", "빈 좌석"), ("bk", "예약"), ("ci", "체크인 완료"), ("bd", "탑승 완료")]
+
+
+def seat_legend_html() -> str:
+    return '<div class="seat-legend sv">' + "".join(
+        f'<span><i class="{c}"></i>{t}</span>' for c, t in SEAT_STATES) + "</div>"
+
+
+def _seat_cell(no: str, cls: str, occ: dict | None) -> str:
+    """좌석 칸 하나. occ 에 승객이 있으면 상태 색과 마우스 오버 정보를 붙인다."""
+    p = (occ or {}).get(no)
+    if not p:
+        return f'<td class="{cls}">{no}</td>'
+    state = "bd" if p["boarded"] else "ci" if p["checked"] else "bk"
+    who = f'{esc(p["name"])}' + (" (회원)" if p["member"] else "")
+    status = ("체크인 완료" if p["checked"] else "체크인 전") + " · " + ("탑승 완료" if p["boarded"] else "미탑승")
+    tip = (f'<span class="tip"><b>{no}</b> · {who}<br>예약번호 {esc(p["pnr"])}<br>{status}</span>')
+    return f'<td class="{cls} {state}">{no}{tip}</td>'
+
+
+def seat_view_html(seats: pd.DataFrame, occ: dict | None = None) -> str:
+    """
+    관리자 화면용 읽기 전용 좌석 배치도.
+    occ = {좌석번호: {"name", "pnr", "member", "checked", "boarded"}} 를 주면
+    좌석을 상태별로 칠하고 마우스를 올리면 승객 정보를 보여준다.
+    """
     out = ['<div class="sky-seatview">']
     for b in seat_blocks(seats):
         n = len(b["left"]) + len(b["right"])
@@ -329,9 +373,9 @@ def seat_view_html(seats: pd.DataFrame) -> str:
         out.append(f"<tr>{hd}</tr>")
         cls = "biz" if b["cls"] != "ECONOMY" else ""
         for r in b["rows"]:
-            cells = "".join(f'<td class="{cls}">{r}{c}</td>' for c in b["left"])
+            cells = "".join(_seat_cell(f"{r}{c}", cls, occ) for c in b["left"])
             cells += f'<td class="aisle">{r}</td>'
-            cells += "".join(f'<td class="{cls}">{r}{c}</td>' for c in b["right"])
+            cells += "".join(_seat_cell(f"{r}{c}", cls, occ) for c in b["right"])
             out.append(f"<tr>{cells}</tr>")
         out.append("</table>")
     out.append("</div>")
