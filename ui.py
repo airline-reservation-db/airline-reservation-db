@@ -74,6 +74,11 @@ html, body, [class*="st-"], .stMarkdown, button, input, textarea {
   font-family: "Pretendard", -apple-system, "Apple SD Gothic Neo", "Noto Sans KR",
                "Segoe UI", Roboto, sans-serif;
 }
+/* 위 규칙이 Streamlit 아이콘 폰트까지 덮어써서 아이콘이 글자(keyboard_double_arrow_left 등)로
+   보이던 문제. 아이콘 요소만 원래 폰트로 되돌린다. */
+[data-testid="stIconMaterial"], .material-symbols-rounded {
+  font-family: "Material Symbols Rounded" !important;
+}
 .block-container { max-width: 1180px; padding-top: 2.2rem; }
 h1 { font-size: 1.85rem !important; font-weight: 800 !important; letter-spacing: -0.02em; }
 h2, h3 { letter-spacing: -0.01em; }
