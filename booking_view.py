@@ -173,13 +173,18 @@ def render(booking_id: int, *, admin: bool = False, on_checkin=None):
 
         st.html('<h4 style="margin:18px 0 6px">결제 정보</h4>')
         paid = pays[pays.payment_status.isin(["COMPLETED", "REFUNDED"])] if not pays.empty else pays
-        total_paid = int(paid.amount.sum()) if not paid.empty else 0
-        refunded = int(paid.refund_amount.sum()) if not paid.empty else 0
+        # 결제 금액 = 마일리지를 뺀 실제 결제액. 마일리지 결제분은 '사용 마일리지'로 따로 보여준다.
+        cash = paid[paid.payment_method != "MILEAGE"] if not paid.empty else paid
+        total_paid = int(cash.amount.sum()) if not cash.empty else 0
+        refunded = int(cash.refund_amount.sum()) if not cash.empty else 0
         methods = ", ".join(dict.fromkeys(ui.PAY_KO.get(m, m) for m in paid.payment_method)) if not paid.empty else "-"
         mile_used = int(paid[paid.payment_method == "MILEAGE"].amount.sum() // services.MILE_WON) if not paid.empty else 0
         pay_date = str(paid.payment_date.min())[:10] if not paid.empty else "-"
+        notes = [f"운임 총액 {ui.won(h.total_price)}"] if mile_used else []
+        if refunded:
+            notes.append(f"환불 {ui.won(refunded)}")
         cols = st.columns(4)
-        ui.stat_card(cols[0], "결제 금액", ui.won(total_paid), f"환불 {ui.won(refunded)}" if refunded else None)
+        ui.stat_card(cols[0], "결제 금액", ui.won(total_paid), " · ".join(notes) or None)
         ui.stat_card(cols[1], "결제 수단", methods, small=True)
         ui.stat_card(cols[2], "사용 마일리지", ui.miles(mile_used))
         ui.stat_card(cols[3], "결제일", pay_date)

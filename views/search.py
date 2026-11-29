@@ -723,7 +723,18 @@ def step_done():
             "구분": pax.passenger_type.map(ui.PAX_KO),
             "좌석": pax.seats.fillna("보호자 동반"),
         }))
-        st.html(ui.kv("결제 금액", ui.won(head.total_price), total=True))
+        # total_price 는 마일리지 차감 전 운임 총액. 실제 결제액은 마일리지 결제분을 뺀 payment 합계.
+        mile_won = int(db.q1(
+            """SELECT COALESCE(SUM(amount), 0) FROM payment
+               WHERE booking_id = %s AND payment_method = 'MILEAGE' AND payment_status = 'COMPLETED'""",
+            (booking_id,),
+        ) or 0)
+        lines = []
+        if mile_won:
+            lines.append(ui.kv("운임 총액", ui.won(head.total_price)))
+            lines.append(ui.kv(f"마일리지 사용 ({ui.miles(mile_won // services.MILE_WON)})", f"-{mile_won:,}원"))
+        lines.append(ui.kv("결제 금액", ui.won(int(head.total_price) - mile_won), total=True))
+        st.html("".join(lines))
 
         c1, c2 = st.columns(2)
         if c1.button("예약 상세 보기", type="primary", width="stretch"):

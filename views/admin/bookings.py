@@ -38,7 +38,11 @@ df = db.q(
                  JOIN flight f ON fs.flight_number = f.flight_number
                  JOIN route r ON f.route_id = r.route_id
                 WHERE bs.booking_id = b.booking_id) AS trip,
-              (SELECT count(*) FROM passenger p WHERE p.booking_id = b.booking_id) AS pax
+              (SELECT count(*) FROM passenger p WHERE p.booking_id = b.booking_id) AS pax,
+              -- 실제 결제액: 마일리지 결제분 제외
+              (SELECT COALESCE(SUM(py.amount), 0) FROM payment py
+                WHERE py.booking_id = b.booking_id AND py.payment_method <> 'MILEAGE'
+                  AND py.payment_status IN ('COMPLETED', 'REFUNDED')) AS paid
        FROM booking b LEFT JOIN member m ON b.member_id = m.member_id
        WHERE b.booking_date::date BETWEEN %s AND %s
          AND (%s = '' OR b.booking_status = %s)
@@ -60,7 +64,8 @@ view = pd.DataFrame({
     "여정": df.trip,
     "인원": df.pax,
     "예약일": df.booking_date.astype(str).str[:16],
-    "금액": df.total_price.map(lambda v: f"{int(v):,}"),
+    "운임 총액": df.total_price.map(lambda v: f"{int(v):,}"),
+    "결제 금액": df.paid.map(lambda v: f"{int(v):,}"),
     "상태": df.booking_status.map(ui.BOOKING_KO),
 })
 event = st.dataframe(view, hide_index=True, width="stretch", on_select="rerun",
